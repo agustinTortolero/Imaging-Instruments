@@ -1,3 +1,4 @@
+#include <QPushButton>
 #include "controller.h"
 #include "mainwindow.h"
 #include "ui_mainwindow.h"
@@ -35,7 +36,7 @@ void ImagingInstrumentsView::setController(ImagingInstrumentsController *control
 
 void ImagingInstrumentsView::dragEnterEvent(QDragEnterEvent *event) {
     qDebug()<<"dragEnterEvent in ImagingInstrumentsView ";
-    if (event->mimeData()->hasUrls()) {
+    if (event->mimeData()->hasImage() || event->mimeData()->hasUrls()) {
         event->acceptProposedAction();
     } else {
         event->ignore();
@@ -44,16 +45,19 @@ void ImagingInstrumentsView::dragEnterEvent(QDragEnterEvent *event) {
 
 void ImagingInstrumentsView::dropEvent(QDropEvent *event) {
         qDebug()<<"dropEvent in ImagingInstrumentsView ";
+    if (event->mimeData()->hasImage()) {
+        const auto image = qvariant_cast<QImage>(event->mimeData()->imageData());
+        if (!image.isNull()) {
+            emit imageDropped(image);
+            event->acceptProposedAction();
+            return;
+        }
+    }
     if (event->mimeData()->hasUrls()) {
         QList<QUrl> urlList = event->mimeData()->urls();
         if (!urlList.isEmpty()) {
             QString filePath = urlList.first().toLocalFile();
-            QImage image(filePath);
-            if (!image.isNull()) {
-                emit imageDropped(image);  // Emit the signal with the QImage
-            } else {
-                qWarning() << "Failed to load image from file:" << filePath;
-            }
+            controller->loadImage(filePath);
         }
     }
     event->acceptProposedAction();
@@ -99,13 +103,7 @@ void ImagingInstrumentsView::loadImageFromFile()
     QString filePath = QFileDialog::getOpenFileName(this, "Load Image", picturesPath, "Images (*.png *.jpg *.jpeg *.bmp)");
 
     if (!filePath.isEmpty()) {
-        QImage image(filePath);
-        if (image.isNull()) {
-            QMessageBox::warning(this, "Load Image", "Failed to load image.");
-            return;
-        }
-
-        emit imageDropped(image);
+        controller->loadImage(filePath);
     }
 }
 void ImagingInstrumentsView::showAbout()
@@ -274,27 +272,7 @@ void ImagingInstrumentsView::showHardwareInfo()
 
     cpuInfo = QString("CPU: %1\nCores: %2").arg(cpuName).arg(cpuCores);
 
-    // Get GPU info if CUDA is available
-    QString gpuInfo;
-#ifdef USE_CUDA
-    int deviceCount;
-    cudaGetDeviceCount(&deviceCount);
-
-    if (deviceCount > 0) {
-        cudaDeviceProp prop;
-        cudaGetDeviceProperties(&prop, 0);
-
-        gpuInfo = QString("GPU: %1\nArchitecture: %2.%3")
-                      .arg(prop.name)
-                      .arg(prop.major)
-                      .arg(prop.minor);
-    } else {
-        gpuInfo = "No CUDA-compatible GPU found.";
-    }
-#else
-    gpuInfo = "CUDA not enabled.";
-#endif
-
+    QString gpuInfo = QStringLiteral("VMF backend: automatic selection");
     // Combine all the info and show it in a message box
     QString info = cpuInfo + "\n" + gpuInfo;
     QMessageBox::information(this, "Hardware Info", info);
