@@ -43,10 +43,10 @@ int main(int argc, char *argv[])
     trayIcon->setVisible(true);
 
     // Create a context menu for the tray icon with an exit action
-    QMenu *trayMenu = new QMenu();
-    QAction *exitAction = trayMenu->addAction("Exit");
+    QMenu trayMenu;
+    QAction *exitAction = trayMenu.addAction("Exit");
     QObject::connect(exitAction, &QAction::triggered, &Imaging_Instruments, &QApplication::quit);
-    trayIcon->setContextMenu(trayMenu);
+    trayIcon->setContextMenu(&trayMenu);
 
     // Show the tray icon
     trayIcon->show();

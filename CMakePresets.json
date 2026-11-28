@@ -1,0 +1,68 @@
+{
+  "version": 3,
+  "configurePresets": [
+    {
+      "name": "cpu",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/../imaging-build/${presetName}",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "IMAGING_CUDA": "OFF",
+        "IMAGING_GUI": "OFF",
+        "BUILD_TESTING": "ON"
+      }
+    },
+    {
+      "name": "gui",
+      "inherits": "cpu",
+      "cacheVariables": {
+        "IMAGING_GUI": "ON"
+      }
+    },
+    {
+      "name": "cuda",
+      "inherits": "gui",
+      "cacheVariables": {
+        "IMAGING_CUDA": "ON",
+        "CMAKE_CUDA_ARCHITECTURES": "89"
+      }
+    }
+  ],
+  "buildPresets": [
+    {
+      "name": "cpu",
+      "configurePreset": "cpu"
+    },
+    {
+      "name": "gui",
+      "configurePreset": "gui"
+    },
+    {
+      "name": "cuda",
+      "configurePreset": "cuda"
+    }
+  ],
+  "testPresets": [
+    {
+      "name": "cpu",
+      "configurePreset": "cpu",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "gui",
+      "configurePreset": "gui",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "cuda",
+      "configurePreset": "cuda",
+      "output": {
+        "outputOnFailure": true
+      }
+    }
+  ]
+}

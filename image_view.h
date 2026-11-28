@@ -12,7 +12,8 @@
 #include <QScreen>
 #include <QScrollBar>
 
-#include "plugin_interface.h"
+#include <functional>
+#include <QPainterPath>
 #include "custom_graphics_view.h"
 
 class ImagingInstrumentsController; // Forward declaration
@@ -35,7 +36,7 @@ public:
     QGraphicsScene *scene;
     QGraphicsView *graphicsView;
 
-    void onPluginTriggered(PluginInstrument *plugin);
+    void closeEvent(QCloseEvent *event) override;
 private:
     bool paint_mode;
 
@@ -45,7 +46,7 @@ private:
     bool isDragging;
     QPoint lastMousePos;
 
-    QImage originalImage;
+
     QGraphicsTextItem *overlayTextItem;
 
     void setupImpulseNoiseModeActions(QMenu *menu);
@@ -54,8 +55,8 @@ private:
     void setupStandardActions(QMenu *menu);
     void setupMorphologyActions(QMenu *menu);
 
-    QAction* createAction(const QString &text, QObject *receiver, std::function<void()> slot);
-    QAction* createAction(const QString &text, QObject *receiver, void (ImageView::*method)());
+    QAction* createAction(const QString &text, QMenu *owner, std::function<void()> slot);
+    QAction* createAction(const QString &text, QMenu *owner, void (ImageView::*method)());
 
     bool drawMode;
     QPainterPath painterPath;

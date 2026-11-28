@@ -1,5 +1,9 @@
 
 #include "controller.h"
+#include <QCloseEvent>
+#include <QGraphicsPixmapItem>
+#include <QMimeData>
+#include <QPainter>
 #include "image_view.h"
 
 ImageView::ImageView(QWidget *parent)
@@ -10,35 +14,30 @@ ImageView::ImageView(QWidget *parent)
     isDragging(false),
     overlayTextItem(nullptr)
 {
-    controller->logMessage("Initializing ImageView...", MessageType::STATUS_MSG);
 
     graphicsView->setScene(scene);
     setCentralWidget(graphicsView);
 
     setWindowTitle("Imaging Instruments");
-    controller->logMessage("Window title set", MessageType::STATUS_MSG);
 
     graphicsView->setDragMode(QGraphicsView::ScrollHandDrag);
     graphicsView->setRenderHint(QPainter::Antialiasing);
     graphicsView->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     graphicsView->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-    controller->logMessage("GraphicsView settings applied", MessageType::STATUS_MSG);
 
     this->resize(800, 800);
-    controller->logMessage("Window resized to 800x800", MessageType::STATUS_MSG);
 
     setAcceptDrops(true);
-    controller->logMessage("Drag and drop enabled", MessageType::STATUS_MSG);
 }
 
 
 
 
-ImageView::~ImageView()
-{
-    delete scene;
-    delete graphicsView;
-    controller->logMessage("ImageView is cleaned ", MessageType::STATUS_MSG);
+ImageView::~ImageView() = default;
+
+void ImageView::closeEvent(QCloseEvent *event) {
+    if (controller) controller->cancel();
+    QMainWindow::closeEvent(event);
 }
 
 void ImageView::dragEnterEvent(QDragEnterEvent *event) {
@@ -54,17 +53,19 @@ void ImageView::dragEnterEvent(QDragEnterEvent *event) {
 void ImageView::dropEvent(QDropEvent *event) {
     controller->logMessage("dropEvent called in ImageView", MessageType::STATUS_MSG);
 
+    if (event->mimeData()->hasImage()) {
+        const auto image = qvariant_cast<QImage>(event->mimeData()->imageData());
+        if (!image.isNull()) {
+            emit imageDropped(image);
+            event->acceptProposedAction();
+            return;
+        }
+    }
     if (event->mimeData()->hasUrls()) {
         QList<QUrl> urlList = event->mimeData()->urls();
         if (!urlList.isEmpty()) {
             QString filePath = urlList.first().toLocalFile();
-            QImage image(filePath);
-            if (!image.isNull()) {
-                emit imageDropped(image);
-                controller->logMessage(QString("Image loaded successfully from: %1").arg(filePath), MessageType::STATUS_MSG);
-            } else {
-                controller->logMessage(QString("Failed to load image from file: %1").arg(filePath), MessageType::ERROR_MSG);
-            }
+            controller->loadImage(filePath);
         }
     }
     event->acceptProposedAction();
@@ -77,10 +78,6 @@ void ImageView::displayImage(const QImage &image)
         controller->logMessage("Clearing previous scene items", MessageType::STATUS_MSG);
         scene->clear();
 
-        if (originalImage.isNull()) {
-            originalImage = image;
-            controller->logMessage("Storing the original image", MessageType::STATUS_MSG);
-        }
 
         QPixmap pixmap = QPixmap::fromImage(image);
         scene->addPixmap(pixmap);
@@ -107,7 +104,7 @@ void ImageView::clearImage()
         scene->setSceneRect(0, 0, 0, 0);
         controller->logMessage("Scene rectangle reset", MessageType::STATUS_MSG);
 
-        originalImage = QImage();
+
         currentImage = QImage();
         controller->logMessage("Original and current images cleared", MessageType::STATUS_MSG);
     }
@@ -258,57 +255,30 @@ void ImageView::contextMenuEvent(QContextMenuEvent *event)
 
 void ImageView::setupCustomInstrumentsMenu(QMenu *contextMenu)
 {
-    QMenu *customInstrumentsMenu = new QMenu("More Instruments", this);
-    controller->loadPlugins(customInstrumentsMenu);
-
-    // Check for available custom instruments and add actions
-    if (controller->hasCustomInstruments()) {
-        for (const auto& plugin : controller->getCustomInstruments()) {
-            QAction *pluginAction = new QAction(plugin->context_menu_str(), customInstrumentsMenu);
-            connect(pluginAction, &QAction::triggered, this, [this, plugin]() {
-                if (controller) {
-                    controller->applyCustomInstrument(plugin);
-                }
-            });
-            customInstrumentsMenu->addAction(pluginAction);
-        }
-    } else {
-        customInstrumentsMenu->addAction("No Custom Instruments");
-    }
-
-    // Add the custom instruments menu to the context menu
-    contextMenu->addMenu(customInstrumentsMenu);
+    controller->addCustomInstrumentActions(contextMenu->addMenu(tr("More Instruments")));
 }
-
-
-void ImageView::onPluginTriggered(PluginInstrument *plugin)
-{
-
-}
-
-
 
 void ImageView::setupImpulseNoiseModeActions(QMenu *menu)
 {
-    QAction *saveAction = createAction("Save", this, &ImageView::saveImage);
+    QAction *saveAction = createAction("Save", menu, &ImageView::saveImage);
     menu->addAction(saveAction);
 
-    QAction *exitImpulseNoiseAction = createAction("Exit Add Noise", this, &ImageView::exitImpulseNoiseMode);
+    QAction *exitImpulseNoiseAction = createAction("Exit Add Noise", menu, &ImageView::exitImpulseNoiseMode);
     menu->addAction(exitImpulseNoiseAction);
 }
 
 void ImageView::setupDrawingModeActions(QMenu *menu)
 {
-    QAction *saveAction = createAction("Save", this, &ImageView::saveImage);
+    QAction *saveAction = createAction("Save", menu, &ImageView::saveImage);
     menu->addAction(saveAction);
 
-    QAction *exitDrawingAction = createAction("Exit Drawing", this, &ImageView::exitDrawingMode);
+    QAction *exitDrawingAction = createAction("Exit Drawing", menu, &ImageView::exitDrawingMode);
     menu->addAction(exitDrawingAction);
 }
 
 void ImageView::setupStandardActions(QMenu *menu)
 {
-    QAction *impulseNoiseAction = createAction("Add Noise", this, [this]() {
+    QAction *impulseNoiseAction = createAction("Add Noise", menu, [this]() {
         if (controller) {
             controller->enterImpulseNoiseMode();
             qDebug() << "Entered Impulse Noise Mode";
@@ -319,42 +289,43 @@ void ImageView::setupStandardActions(QMenu *menu)
     });
     menu->addAction(impulseNoiseAction);
 
-    QAction *blurAction = createAction("Blur", this, [this]() {
+    QAction *blurAction = createAction("Blur", menu, [this]() {
         if (controller) {
             controller->applyBlur();
         }
     });
     menu->addAction(blurAction);
 
-    QAction *deBlurAction = createAction("DeBlur", this, [this]() {
+    QAction *deBlurAction = createAction("DeBlur", menu, [this]() {
         if (controller) {
             controller->applyDeBlur();
         }
     });
     menu->addAction(deBlurAction);
 
-    QAction *vectorFilterAction = createAction("Filter", this, [this]() {
+    QAction *vectorFilterAction = createAction("Filter", menu, [this]() {
         if (controller) {
             controller->applyVectorFilter();
         }
     });
     menu->addAction(vectorFilterAction);
 
-    QAction *colorEnhancementAction = createAction("Color Enhancement", this, [this]() {
+    QAction *colorEnhancementAction = createAction("CLAHE", menu, [this]() {
         if (controller) {
             controller->applyColorEnhancement();
         }
     });
     menu->addAction(colorEnhancementAction);
+    menu->addAction(tr("Global Histogram Equalization"), controller, &ImagingInstrumentsController::applyEqualization);
 
-    QAction *edgeDetectionAction = createAction("Edge Detection", this, [this]() {
+    QAction *edgeDetectionAction = createAction("Edge Detection", menu, [this]() {
         if (controller) {
             controller->applySobelFilter();
         }
     });
     menu->addAction(edgeDetectionAction);
 
-    QMenu *morphologyMenu = new QMenu("Morphology", this);
+    QMenu *morphologyMenu = new QMenu("Morphology", menu);
     setupMorphologyActions(morphologyMenu);
     menu->addMenu(morphologyMenu);
 
@@ -365,12 +336,12 @@ void ImageView::setupStandardActions(QMenu *menu)
 
 void ImageView::setupEditActions(QMenu *menu)
 {
-    menu->addAction(createAction("Save", this, &ImageView::saveImage));
-    menu->addAction(createAction("Reset", this, [this]() {
+    menu->addAction(createAction("Save", menu, &ImageView::saveImage));
+    menu->addAction(createAction("Reset", menu, [this]() {
         this->resetImage();
     }));
 
-    menu->addAction(createAction("Return", this, [this]() {
+    menu->addAction(createAction("Return", menu, [this]() {
         if (controller) {
             controller->switchToDragDropView();
         }
@@ -379,65 +350,53 @@ void ImageView::setupEditActions(QMenu *menu)
 
 void ImageView::setupMorphologyActions(QMenu *menu)
 {
-    menu->addAction(createAction("Binary", this, [this]() {
+    menu->addAction(createAction("Binary", menu, [this]() {
         if (controller) {
             controller->applyBinarization();
         }
     }));
 
-    menu->addAction(createAction("Erosion", this, [this]() {
+    menu->addAction(createAction("Erosion", menu, [this]() {
         if (controller) {
             controller->applyErosion();
         }
     }));
 
-    menu->addAction(createAction("Dilation", this, [this]() {
+    menu->addAction(createAction("Dilation", menu, [this]() {
         if (controller) {
             controller->applyDilation();
         }
     }));
 
-    menu->addAction(createAction("Opening", this, [this]() {
+    menu->addAction(createAction("Opening", menu, [this]() {
         if (controller) {
             controller->applyOpening();
         }
     }));
 
-    menu->addAction(createAction("Closing", this, [this]() {
+    menu->addAction(createAction("Closing", menu, [this]() {
         if (controller) {
             controller->applyClosing();
         }
     }));
 }
 
-QAction* ImageView::createAction(const QString &text, QObject *receiver, std::function<void()> slot)
+QAction* ImageView::createAction(const QString &text, QMenu *owner, std::function<void()> slot)
 {
-    QAction *action = new QAction(text, this);
-    connect(action, &QAction::triggered, receiver, slot);
+    QAction *action = new QAction(text, owner);
+    connect(action, &QAction::triggered, this, slot);
     return action;
 }
 
-QAction* ImageView::createAction(const QString &text, QObject *receiver, void (ImageView::*method)())
+QAction* ImageView::createAction(const QString &text, QMenu *owner, void (ImageView::*method)())
 {
-    QAction *action = new QAction(text, this);
-    connect(action, &QAction::triggered, receiver, method);
+    QAction *action = new QAction(text, owner);
+    connect(action, &QAction::triggered, this, method);
     return action;
 }
 void ImageView::resetImage()
 {
-    const cv::Mat& originalImage = controller->getModel()->getOriginalInputImage();
-
-    if (!originalImage.empty()) {
-        controller->getModel()->inputImage = originalImage.clone();
-
-        QImage resetImage(originalImage.data, originalImage.cols, originalImage.rows, originalImage.step, QImage::Format_RGB888);
-        displayImage(resetImage);
-
-        controller->logMessage("Image reset to original.", MessageType::STATUS_MSG);
-    } else {
-        QMessageBox::warning(this, tr("Reset Image"), tr("No original image available to reset."));
-        controller->logMessage("No original image available to reset.", MessageType::ERROR_MSG);
-    }
+    controller->resetImage();
 }
 
 void ImageView::enterImpulseNoiseMode()
@@ -446,9 +405,7 @@ void ImageView::enterImpulseNoiseMode()
         controller->enterImpulseNoiseMode();
         controller->logMessage("Entered Impulse Noise Mode", MessageType::STATUS_MSG);
 
-        if (!originalImage.isNull()) {
-            displayImage(originalImage);
-        }
+
 
         clearOverlays();
         add_overlay_noise();
@@ -471,9 +428,7 @@ void ImageView::enterDrawingMode()
         controller->enterDrawingMode();
         qDebug() << "Entered Drawing Mode";
 
-        if (!originalImage.isNull()) {
-            displayImage(originalImage);
-        }
+
     }
 }
 
