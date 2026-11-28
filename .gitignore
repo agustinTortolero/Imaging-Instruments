@@ -6,3 +6,9 @@ inno_script_imaging_instruments.iss
 
 
 Imaging_Instruments.pro.user
+
+/docs/dev/evidence/
+CMakeUserPresets.json
+CMakeFiles/
+CMakeCache.txt
+*.pro.user*
